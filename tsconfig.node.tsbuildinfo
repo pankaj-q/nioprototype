@@ -1,1 +1,1 @@
-{"root":["./vite.config.ts","./server/openrouter.ts"],"version":"5.6.3"}
+{"root":["./vite.config.ts","./server/openrouter.ts","./api/answer.ts","./api/classify.ts"],"version":"5.6.3"}

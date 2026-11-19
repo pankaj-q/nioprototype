@@ -104,39 +104,74 @@ async function answer(client: OpenRouter, res: ServerResponse, body: unknown) {
   res.end();
 }
 
+const ROUTES = { classify, answer } as const;
+
+export type ApiRoute = keyof typeof ROUTES;
+
+/** Node's `IncomingMessage`, plus the JSON body Vercel pre-parses for functions. */
+type ApiRequest = IncomingMessage & { body?: unknown };
+
+/** Vite leaves the stream untouched; Vercel has already put the parsed JSON on `req.body`. */
+async function readBody(req: ApiRequest): Promise<unknown> {
+  if (req.body !== undefined) return req.body;
+  return readJson(req);
+}
+
+export function createOpenRouterClient(apiKey: string | undefined = process.env.OPENROUTER_API_KEY) {
+  return apiKey ? new OpenRouter({ apiKey }) : null;
+}
+
+/**
+ * One request handler shared by the Vite dev plugin and the Vercel functions in `api/`,
+ * so production and localhost run the exact same code.
+ */
+export function createApiHandler(route: ApiRoute, apiKey?: string) {
+  const client = createOpenRouterClient(apiKey);
+  return async (req: ApiRequest, res: ServerResponse) => {
+    if (req.method !== "POST") return sendError(res, 405, "Use POST.");
+
+    if (!client) {
+      const where = process.env.VERCEL ? "in the Vercel project's environment variables, then redeploy" : "in .env and restart the dev server";
+      return sendError(res, 500, `OPENROUTER_API_KEY is not set ${where}.`);
+    }
+
+    let body: unknown;
+    try {
+      body = await readBody(req);
+    } catch {
+      return sendError(res, 400, "Request body is not valid JSON.");
+    }
+
+    try {
+      await ROUTES[route](client, res, body);
+    } catch (e) {
+      const message = `OpenRouter request to ${MODEL} failed: ${describe(e)}`;
+      if (res.headersSent) {
+        res.end(`\n\n[${message}]`);
+      } else {
+        sendError(res, 502, message);
+      }
+    }
+  };
+}
+
 /**
  * Dev-server endpoints that call OpenRouter, so the API key never reaches the browser.
  * - POST /api/classify `{ prompt }` -> `{ tier, confidence }`
  * - POST /api/answer `{ prompt, tier }` -> streamed plain text
+ * On Vercel the same handlers are exposed by `api/classify.ts` and `api/answer.ts`.
  */
 export function openRouterApi(apiKey: string | undefined): Plugin {
   return {
     name: "nio-openrouter",
     configureServer(server) {
-      const client = apiKey ? new OpenRouter({ apiKey }) : null;
-      server.middlewares.use(async (req, res, next) => {
-        const handler =
-          req.method !== "POST" ? undefined : req.url === "/api/classify" ? classify : req.url === "/api/answer" ? answer : undefined;
+      const classifyHandler = createApiHandler("classify", apiKey);
+      const answerHandler = createApiHandler("answer", apiKey);
+      server.middlewares.use((req, res, next) => {
+        if (req.method !== "POST") return next();
+        const handler = req.url === "/api/classify" ? classifyHandler : req.url === "/api/answer" ? answerHandler : undefined;
         if (!handler) return next();
-        if (!client) return sendError(res, 500, "OPENROUTER_API_KEY is not set. Add it to .env and restart the dev server.");
-
-        let body: unknown;
-        try {
-          body = await readJson(req);
-        } catch {
-          return sendError(res, 400, "Request body is not valid JSON.");
-        }
-
-        try {
-          await handler(client, res, body);
-        } catch (e) {
-          const message = `OpenRouter request to ${MODEL} failed: ${describe(e)}`;
-          if (res.headersSent) {
-            res.end(`\n\n[${message}]`);
-          } else {
-            sendError(res, 502, message);
-          }
-        }
+        void handler(req, res);
       });
     },
   };
