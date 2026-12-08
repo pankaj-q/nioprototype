@@ -5,10 +5,24 @@ import { Tokenizer as BpeTokenizer } from "ai-tokenizer";
 import * as o200k_base from "ai-tokenizer/encoding/o200k_base";
 import { Result, TaggedError } from "better-result";
 import * as claude_v5 from "../vendor/ai-tokenizer/encoding/claude_v5";
-import type { TokenizerSource } from "./model";
 
 /** Counts the tokens a text costs, without chat-template or BOS/EOS tokens. */
 export type TokenCounter = (text: string) => number;
+
+type TokenizerSource =
+  | { kind: "claude_v5" }
+  | { kind: "o200k_base" }
+  | { kind: "huggingface"; repo: string };
+
+// Keep the original weighting of the fitted difficulty model's length feature.
+const calibrationSources: readonly TokenizerSource[] = [
+  { kind: "claude_v5" },
+  { kind: "o200k_base" },
+  { kind: "o200k_base" },
+  { kind: "huggingface", repo: "Xenova/Kimi-K3-tokenizer" },
+  { kind: "huggingface", repo: "deepseek-ai/DeepSeek-V4.1-Flash" },
+  { kind: "huggingface", repo: "zai-org/GLM-5.3" },
+];
 
 export class TokenizerLoadError extends TaggedError("TokenizerLoadError")<{
   repo: string;
@@ -48,30 +62,35 @@ const hubJson = (repo: string, file: string) =>
         cause,
         message:
           `Could not load ${file} for ${repo} from huggingface.co: ${String(cause)}. ` +
-          `Other models still work. Check your network and run again; ` +
-          `files that did download are cached in .cache/tokenizers.`,
+          "Check your network and run again. Downloaded files are cached in .cache/tokenizers.",
       }),
   });
 
-export const TokenCounter = {
-  load: async (source: TokenizerSource): Promise<Result<TokenCounter, TokenizerLoadError>> => {
-    switch (source.kind) {
-      case "claude_v5":
-        return Result.ok((text) => claude_v5.codec.encode(text).length);
-      case "tiktoken": {
-        const tokenizer = new BpeTokenizer(o200k_base);
-        return Result.ok((text) => tokenizer.count(text));
-      }
-      case "huggingface": {
-        const json = await hubJson(source.repo, "tokenizer.json");
-        if (json.isErr()) return Result.err(json.error);
-        const config = await hubJson(source.repo, "tokenizer_config.json");
-        if (config.isErr()) return Result.err(config.error);
-        const tokenizer = new HfTokenizer(json.value, config.value);
-        return Result.ok(
-          (text) => tokenizer.encode(text, { add_special_tokens: false }).ids.length,
-        );
-      }
+async function loadTokenizer(source: TokenizerSource): Promise<Result<TokenCounter, TokenizerLoadError>> {
+  switch (source.kind) {
+    case "claude_v5":
+      return Result.ok((text) => claude_v5.codec.encode(text).length);
+    case "o200k_base": {
+      const tokenizer = new BpeTokenizer(o200k_base);
+      return Result.ok((text) => tokenizer.count(text));
     }
-  },
-} as const;
+    case "huggingface": {
+      const json = await hubJson(source.repo, "tokenizer.json");
+      if (json.isErr()) return Result.err(json.error);
+      const config = await hubJson(source.repo, "tokenizer_config.json");
+      if (config.isErr()) return Result.err(config.error);
+      const tokenizer = new HfTokenizer(json.value, config.value);
+      return Result.ok((text) => tokenizer.encode(text, { add_special_tokens: false }).ids.length);
+    }
+  }
+}
+
+export async function loadCalibrationTokenCount(): Promise<Result<TokenCounter, TokenizerLoadError>> {
+  const counters: TokenCounter[] = [];
+  for (const source of calibrationSources) {
+    const counter = await loadTokenizer(source);
+    if (counter.isErr()) return Result.err(counter.error);
+    counters.push(counter.value);
+  }
+  return Result.ok((text) => counters.reduce((sum, count) => sum + count(text), 0) / counters.length);
+}

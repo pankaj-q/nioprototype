@@ -10,10 +10,13 @@
     "lint": "eslint .",
     "test": "vitest run",
     "typecheck": "tsc -b",
-    "tokens:install": "cd tokenizer && bun install",
-    "tokens": "cd tokenizer && bun run start",
-    "tokens:test": "cd tokenizer && bun run test",
-    "tokens:typecheck": "cd tokenizer && bun run typecheck"
+    "tokens:install": "bun --cwd tokenizer install",
+    "tokens": "bun --cwd tokenizer run benchmark",
+    "tokens:benchmark": "bun --cwd tokenizer run benchmark",
+    "tokens:test": "bun --cwd tokenizer run test",
+    "tokens:typecheck": "bun --cwd tokenizer run typecheck",
+    "difficulty": "bun --cwd tokenizer difficulty.ts",
+    "difficulty:calibrate": "bun --cwd tokenizer calibrate.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist-mono": "^5.3.0",

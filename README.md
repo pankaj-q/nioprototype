@@ -25,15 +25,14 @@ Requests go through the Vite dev server so the key never reaches the browser. Pu
 
 One model (`nvidia/nemotron-3-ultra-550b-a55b:free`) answers every tier. The UI labels each tier with a different worker — GLM-5.3 for easy, GPT-6 Luna for medium, GPT-6.1 Sol for hard — to show the routing, not a different backend. Their prices are the current OpenRouter list prices; Claude Opus 5.5 is the single-model baseline every tier is compared against.
 
-## Token counter CLI
+## Ollama benchmark CLI
 
-`tokenizer/` is a separate Bun CLI that counts the real input and output tokens of a query and its response for Claude Opus 5.5, GPT-6.1 Sol, GPT-6 Luna, Kimi K3.1 Pro, DeepSeek V4.1 and GLM-5.3. It needs [Bun](https://bun.sh).
+`tokenizer/` benchmarks LFM 2.5, Llama 3.1, Mistral 7B, Granite 4.2 and LFM3 Omni through local Ollama. It records eight responses per prompt and model with token counts, time to first token and total latency. It needs [Bun](https://bun.sh).
 
 ```bash
 npm run tokens:install    # once
-npm run tokens            # pick a model (or all), paste the query, then the response
-npm run tokens:test
-npm run tokens:typecheck
+npm run tokens            # select a range in the configured Sheet
+npm run tokens -- --copy  # copy the saved results for pasting
 ```
 
-Finish each multi-line block with a line containing only `.`. See [tokenizer/README.md](tokenizer/README.md) for how each model is counted and how exact the count is.
+See [tokenizer/README.md](tokenizer/README.md) for configuration and Sheet columns.
